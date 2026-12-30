@@ -1,4 +1,7 @@
 import os
+import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 # MUST be set BEFORE importing numpy, scipy, sklearn, or lightgbm
 # Prevents vcomp140.dll / OpenBLAS thread-local storage NULL pointer crash on Windows
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -99,7 +102,7 @@ def run_layer1_oof_training(
     n_splits: int = 5
 ):
     print("=" * 70)
-    print("🧠 MEMBER 3: LAYER 1 (LinearSVC + MultinomialNB + LightGBM) + 5-FOLD OOF")
+    print("MEMBER 3: LAYER 1 (LinearSVC + MultinomialNB + LightGBM) + 5-FOLD OOF")
     print("=" * 70)
 
     if data_path is None:
@@ -181,7 +184,7 @@ def run_layer1_oof_training(
             )
 
     print("\n" + "=" * 70)
-    print("📊 5-FOLD OUT-OF-FOLD (OOF) LAYER 1 SUMMARY METRICS")
+    print("5-FOLD OUT-OF-FOLD (OOF) LAYER 1 SUMMARY METRICS")
     print("=" * 70)
 
     layer1_report = {}

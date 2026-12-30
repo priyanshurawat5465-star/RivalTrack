@@ -177,21 +177,47 @@ def inject_enterprise_css(p: dict):
             max-width: 1440px;
         }}
 
-        /* Input Controls (Text Areas, Text Inputs, Selectboxes) */
-        .stTextInput > div > div > input,
-        .stTextArea > div > div > textarea,
+        /* Input Controls (Fixed for Light/Dark BaseWeb Wrappers across Streamlit 1.32+) */
+        .stTextInput > div > div,
+        .stTextArea > div > div,
+        div[data-baseweb="input"],
+        div[data-baseweb="base-input"],
+        div[data-baseweb="textarea"],
         div[data-baseweb="select"] > div {{
             background-color: {p['bg_input']} !important;
             color: {p['text_primary']} !important;
             border: 1px solid {p['border']} !important;
             border-radius: 8px !important;
+        }}
+        .stTextInput input,
+        .stTextArea textarea,
+        div[data-baseweb="input"] input,
+        div[data-baseweb="textarea"] textarea {{
+            background-color: {p['bg_input']} !important;
+            color: {p['text_primary']} !important;
+            caret-color: {p['accent_primary']} !important;
+            -webkit-text-fill-color: {p['text_primary']} !important;
             font-size: 0.94rem !important;
         }}
-        .stTextInput > div > div > input:focus,
-        .stTextArea > div > div > textarea:focus {{
+        .stTextInput input::placeholder,
+        .stTextArea textarea::placeholder {{
+            color: {p['text_secondary']} !important;
+            -webkit-text-fill-color: {p['text_secondary']} !important;
+            opacity: 0.75 !important;
+        }}
+        .stTextInput > div > div:focus-within,
+        .stTextArea > div > div:focus-within,
+        div[data-baseweb="input"]:focus-within,
+        div[data-baseweb="textarea"]:focus-within {{
             border-color: {p['accent_primary']} !important;
             box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25) !important;
         }}
+
+        /* Hide Streamlit's "Press Ctrl+Enter to apply" tooltip */
+        div[data-testid="InputInstructions"] {{
+            display: none !important;
+        }}
+
         label, .stWidgetLabel p {{
             color: {p['text_primary']} !important;
             font-weight: 600 !important;
@@ -199,8 +225,10 @@ def inject_enterprise_css(p: dict):
             letter-spacing: 0.01em;
         }}
 
-        /* Primary Action Buttons */
-        .stButton > button {{
+        /* Primary Action, Form Submit & Download Buttons */
+        .stButton > button,
+        .stFormSubmitButton > button,
+        .stDownloadButton > button {{
             background: linear-gradient(135deg, {p['accent_primary']}, {p['accent_secondary']}) !important;
             color: #FFFFFF !important;
             border: none !important;
@@ -212,7 +240,9 @@ def inject_enterprise_css(p: dict):
             transition: all 0.18s ease-in-out !important;
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18) !important;
         }}
-        .stButton > button:hover {{
+        .stButton > button:hover,
+        .stFormSubmitButton > button:hover,
+        .stDownloadButton > button:hover {{
             transform: translateY(-1px) !important;
             box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35) !important;
             opacity: 0.96 !important;
@@ -267,6 +297,7 @@ def inject_enterprise_css(p: dict):
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 1rem;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
         }}
         .rt-title {{
@@ -324,6 +355,7 @@ def inject_enterprise_css(p: dict):
             font-weight: 700;
             color: {p['text_primary']};
             margin: 0;
+            word-break: break-word;
         }}
         .rt-kpi-sub {{
             font-size: 0.82rem;
@@ -373,12 +405,59 @@ def inject_enterprise_css(p: dict):
             color: {p['text_primary']};
             margin-top: 2px;
         }}
+
+        /* Mobile & Tablet Responsive Layout */
+        @media (max-width: 768px) {{
+            .block-container {{
+                padding-left: 0.85rem !important;
+                padding-right: 0.85rem !important;
+                padding-top: 1.1rem !important;
+                padding-bottom: 2rem !important;
+            }}
+            .rt-header-banner {{
+                flex-direction: column !important;
+                align-items: flex-start !important;
+                gap: 0.75rem !important;
+                padding: 1rem !important;
+            }}
+            .rt-title {{
+                font-size: 1.2rem !important;
+                line-height: 1.3 !important;
+            }}
+            .rt-subtitle {{
+                font-size: 0.8rem !important;
+            }}
+            .rt-card {{
+                padding: 1rem !important;
+            }}
+            div[role="radiogroup"] {{
+                flex-direction: column !important;
+                width: 100% !important;
+            }}
+            div[role="radiogroup"] > label {{
+                width: 100% !important;
+                justify-content: flex-start !important;
+                padding: 10px 14px !important;
+            }}
+            .rt-kpi-card {{
+                margin-bottom: 0.65rem !important;
+                padding: 0.9rem 1rem !important;
+            }}
+            .rt-kpi-value {{
+                font-size: 1.25rem !important;
+            }}
+            .stButton > button,
+            .stFormSubmitButton > button,
+            .stDownloadButton > button {{
+                width: 100% !important;
+                padding: 0.7rem 1rem !important;
+            }}
+        }}
         </style>
         """,
         unsafe_allow_html=True
     )
-
-
+    
 def render_kpi_card(label: str, value: str, subtext: str = "", accent_color: str = "#3B82F6"):
     st.markdown(
         f"""

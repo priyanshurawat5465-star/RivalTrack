@@ -3,7 +3,9 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
-
+import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def train_meta_learner():
@@ -24,7 +26,7 @@ def train_meta_learner():
     learner_names = oof_data["learner_names"]
     
     print("=" * 70)
-    print("🧠 MEMBER 3: LAYER 2 META-LEARNER (Logistic Regression)")
+    print("MEMBER 3: LAYER 2 META-LEARNER (Logistic Regression)")
     print("=" * 70)
     
     print(f"[*] Training Meta-Learner on Layer 1 Probabilities from: {learner_names}")
@@ -45,7 +47,7 @@ def train_meta_learner():
     roc = roc_auc_score(y_test, test_probs)
     cm = confusion_matrix(y_test, test_preds)
     
-    print("\n📊 FINAL 2-TIER ENSEMBLE PERFORMANCE (Unseen Holdout Set)")
+    print("\nFINAL 2-TIER ENSEMBLE PERFORMANCE (Unseen Holdout Set)")
     print("-" * 50)
     print(f"Accuracy         : {acc:.4f}")
     print(f"Defect Precision : {prec:.4f} (When it flags a defect, it is right {prec*100:.1f}% of the time)")
