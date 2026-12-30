@@ -1,0 +1,36 @@
+name: Keep Streamlit App Awake
+
+on:
+  schedule:
+    - cron: "0 */12 * * *" # Runs every 12 hours
+  workflow_dispatch:       # Lets you trigger it manually from GitHub
+
+jobs:
+  wake-up:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          playwright install chromium
+
+      - name: Ping and Wake Streamlit App
+        run: |
+          python -c "
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              page.goto('https://rivaltrack.streamlit.app', timeout=60000)
+              page.wait_for_timeout(5000)
+              btn = page.locator('button:has-text(\"Yes, get this app back up\")')
+              if btn.count() > 0:
+                  btn.click()
+                  page.wait_for_timeout(15000)
+              browser.close()
+          "
