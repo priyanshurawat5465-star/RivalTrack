@@ -1,3 +1,4 @@
+import html
 import re
 import time
 import pickle
@@ -11,7 +12,7 @@ import plotly.graph_objects as go
 st.set_page_config(
     page_title="RivalTrack | Competitive Quality & ABSA Intelligence",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="auto"
 )
 
 from src.absa_engine import ABSAEngine, extract_dynamic_aspects_from_clause, score_clause_polarity
@@ -58,10 +59,26 @@ def compute_historical_category_pareto(category: str, _df_corpus: pd.DataFrame) 
 # ==========================================
 # PERSISTENT SESSION STATE INITIALIZATION
 # ==========================================
+MODULES = [
+    "Clause-Level ABSA Inspector",
+    "Live Product URL Intelligence",
+    "Historical Pareto Analytics",
+    "Competitor Head-to-Head",
+    "Ensemble Architecture & Metrics"
+]
+
+WIDGET_BACKUP_KEYS = [
+    "sentence_input_widget",
+    "live_url_widget",
+    "h2h_url_a_widget",
+    "h2h_url_b_widget",
+    "pareto_cat_widget",
+]
+
 if "theme_mode" not in st.session_state:
     st.session_state.theme_mode = "Dark"
 
-if "active_module" not in st.session_state:
+if "active_module" not in st.session_state or st.session_state.active_module not in MODULES:
     st.session_state.active_module = "Clause-Level ABSA Inspector"
 
 if "sentence_input_text" not in st.session_state:
@@ -149,9 +166,11 @@ def inject_enterprise_css(p: dict):
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
-        html, body, [class*="css"] {{
+        html, body, .stApp {{
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             color: {p['text_primary']};
+            overflow-x: hidden !important;
+            max-width: 100vw !important;
         }}
 
         /* Main App & Sidebar Backgrounds */
@@ -171,23 +190,35 @@ def inject_enterprise_css(p: dict):
         header[data-testid="stHeader"] {{
             background-color: transparent !important;
         }}
-        .block-container {{
-            padding-top: 1.8rem !important;
+        .block-container,
+        div[data-testid="stMainBlockContainer"] {{
+            padding-top: 2rem !important;
             padding-bottom: 3rem !important;
             max-width: 1440px;
         }}
 
-        /* Input Controls (Fixed for Light/Dark BaseWeb Wrappers across Streamlit 1.32+) */
-        .stTextInput > div > div,
-        .stTextArea > div > div,
+        /* Form Container Styling */
+        div[data-testid="stForm"] {{
+            background-color: {p['bg_card']};
+            border: 1px solid {p['border']};
+            border-radius: 10px;
+            padding: 1.15rem 1.25rem;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        }}
+
+        /* Input Controls (Single Crisp Border + Light/Dark Contrast across Streamlit 1.32-1.69+) */
         div[data-baseweb="input"],
-        div[data-baseweb="base-input"],
         div[data-baseweb="textarea"],
         div[data-baseweb="select"] > div {{
             background-color: {p['bg_input']} !important;
             color: {p['text_primary']} !important;
             border: 1px solid {p['border']} !important;
             border-radius: 8px !important;
+        }}
+        div[data-baseweb="base-input"] {{
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
         }}
         .stTextInput input,
         .stTextArea textarea,
@@ -198,6 +229,8 @@ def inject_enterprise_css(p: dict):
             caret-color: {p['accent_primary']} !important;
             -webkit-text-fill-color: {p['text_primary']} !important;
             font-size: 0.94rem !important;
+            line-height: 1.45 !important;
+            border: none !important;
         }}
         .stTextInput input::placeholder,
         .stTextArea textarea::placeholder {{
@@ -205,10 +238,9 @@ def inject_enterprise_css(p: dict):
             -webkit-text-fill-color: {p['text_secondary']} !important;
             opacity: 0.75 !important;
         }}
-        .stTextInput > div > div:focus-within,
-        .stTextArea > div > div:focus-within,
         div[data-baseweb="input"]:focus-within,
-        div[data-baseweb="textarea"]:focus-within {{
+        div[data-baseweb="textarea"]:focus-within,
+        div[data-baseweb="select"] > div:focus-within {{
             border-color: {p['accent_primary']} !important;
             box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25) !important;
         }}
@@ -247,6 +279,11 @@ def inject_enterprise_css(p: dict):
             box-shadow: 0 4px 12px rgba(59, 130, 246, 0.35) !important;
             opacity: 0.96 !important;
         }}
+        .stButton > button *,
+        .stFormSubmitButton > button *,
+        .stDownloadButton > button * {{
+            color: #FFFFFF !important;
+        }}
 
         /* Persistent Module Navigation Bar (Radio Horizontal) */
         div[role="radiogroup"] {{
@@ -262,7 +299,7 @@ def inject_enterprise_css(p: dict):
             background-color: transparent !important;
             border: 1px solid transparent !important;
             border-radius: 7px !important;
-            padding: 8px 16px !important;
+            padding: 8px 14px !important;
             margin: 0 !important;
             transition: all 0.15s ease;
             cursor: pointer;
@@ -286,6 +323,13 @@ def inject_enterprise_css(p: dict):
             background: linear-gradient(90deg, {p['accent_primary']}, {p['success']}) !important;
         }}
 
+        /* Keep DataFrames & Charts Bounded on Narrow Screens */
+        div[data-testid="stDataFrame"],
+        div[data-testid="stPlotlyChart"] {{
+            max-width: 100% !important;
+            overflow-x: auto !important;
+        }}
+
         /* Custom Enterprise Cards */
         .rt-header-banner {{
             background-color: {p['bg_card']};
@@ -299,19 +343,23 @@ def inject_enterprise_css(p: dict):
             align-items: center;
             gap: 1rem;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+            box-sizing: border-box;
+            max-width: 100%;
         }}
         .rt-title {{
-            font-size: 1.55rem;
+            font-size: 1.5rem;
             font-weight: 700;
             color: {p['text_primary']};
             margin: 0;
             letter-spacing: -0.02em;
+            overflow-wrap: break-word;
         }}
         .rt-subtitle {{
             font-size: 0.88rem;
             color: {p['text_secondary']};
             margin-top: 0.25rem;
             margin-bottom: 0;
+            overflow-wrap: break-word;
         }}
         .rt-status-pill {{
             background-color: {p['success_bg']};
@@ -328,18 +376,22 @@ def inject_enterprise_css(p: dict):
             background-color: {p['bg_card']};
             border: 1px solid {p['border']};
             border-radius: 10px;
-            padding: 1.25rem 1.4rem;
+            padding: 1.2rem 1.35rem;
             margin-bottom: 1rem;
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+            box-sizing: border-box;
+            max-width: 100%;
         }}
         .rt-kpi-card {{
             background-color: {p['bg_card']};
             border: 1px solid {p['border']};
             border-top: 4px solid {p['accent_primary']};
             border-radius: 10px;
-            padding: 1.1rem 1.25rem;
+            padding: 1.05rem 1.2rem;
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
             height: 100%;
+            box-sizing: border-box;
+            max-width: 100%;
         }}
         .rt-kpi-label {{
             font-size: 0.76rem;
@@ -351,16 +403,18 @@ def inject_enterprise_css(p: dict):
         }}
         .rt-kpi-value {{
             font-family: 'JetBrains Mono', monospace;
-            font-size: 1.55rem;
+            font-size: 1.45rem;
             font-weight: 700;
             color: {p['text_primary']};
             margin: 0;
             word-break: break-word;
+            overflow-wrap: break-word;
         }}
         .rt-kpi-sub {{
             font-size: 0.82rem;
             color: {p['text_secondary']};
             margin-top: 0.35rem;
+            overflow-wrap: break-word;
         }}
         .rt-verdict-banner {{
             background-color: {p['bg_card']};
@@ -371,6 +425,8 @@ def inject_enterprise_css(p: dict):
             margin: 1rem 0;
             font-size: 0.95rem;
             color: {p['text_primary']};
+            box-sizing: border-box;
+            overflow-wrap: break-word;
         }}
         .rt-section-title {{
             font-size: 1.15rem;
@@ -382,7 +438,7 @@ def inject_enterprise_css(p: dict):
         .rt-section-desc {{
             font-size: 0.86rem;
             color: {p['text_secondary']};
-            margin-bottom: 1.1rem;
+            margin-bottom: 0.2rem;
         }}
         .rt-sidebar-stat {{
             background-color: {p['bg_card']};
@@ -408,71 +464,119 @@ def inject_enterprise_css(p: dict):
 
         /* Mobile & Tablet Responsive Layout */
         @media (max-width: 768px) {{
-            .block-container {{
-                padding-left: 0.85rem !important;
-                padding-right: 0.85rem !important;
-                padding-top: 1.1rem !important;
+            .block-container,
+            div[data-testid="stMainBlockContainer"] {{
+                padding-left: 0.75rem !important;
+                padding-right: 0.75rem !important;
+                padding-top: 3.1rem !important;
                 padding-bottom: 2rem !important;
+            }}
+            /* Prevent iOS/Android auto-zoom when tapping inputs */
+            .stTextInput input,
+            .stTextArea textarea,
+            div[data-baseweb="input"] input,
+            div[data-baseweb="textarea"] textarea,
+            div[data-baseweb="select"] * {{
+                font-size: 16px !important;
+                line-height: 1.45 !important;
+            }}
+            /* Stack Streamlit columns cleanly instead of squishing */
+            div[data-testid="stHorizontalBlock"] {{
+                flex-direction: column !important;
+                gap: 0.75rem !important;
+            }}
+            div[data-testid="column"],
+            div[data-testid="stColumn"] {{
+                width: 100% !important;
+                flex: 1 1 100% !important;
+                min-width: 100% !important;
+            }}
+            div[data-testid="stForm"] {{
+                padding: 0.9rem !important;
             }}
             .rt-header-banner {{
                 flex-direction: column !important;
                 align-items: flex-start !important;
-                gap: 0.75rem !important;
-                padding: 1rem !important;
+                gap: 0.65rem !important;
+                padding: 0.95rem !important;
+                margin-bottom: 1rem !important;
             }}
             .rt-title {{
-                font-size: 1.2rem !important;
+                font-size: 1.18rem !important;
                 line-height: 1.3 !important;
             }}
             .rt-subtitle {{
                 font-size: 0.8rem !important;
             }}
-            .rt-card {{
-                padding: 1rem !important;
+            .rt-status-pill {{
+                white-space: normal !important;
+                font-size: 0.72rem !important;
+                padding: 0.3rem 0.65rem !important;
             }}
-            div[role="radiogroup"] {{
+            .rt-card {{
+                padding: 0.95rem !important;
+            }}
+            /* Stack main module nav vertically, keep sidebar theme toggle horizontal */
+            section.main div[role="radiogroup"],
+            section[data-testid="stMain"] div[role="radiogroup"],
+            div[data-testid="stMain"] div[role="radiogroup"] {{
                 flex-direction: column !important;
                 width: 100% !important;
             }}
-            div[role="radiogroup"] > label {{
+            section.main div[role="radiogroup"] > label,
+            section[data-testid="stMain"] div[role="radiogroup"] > label,
+            div[data-testid="stMain"] div[role="radiogroup"] > label {{
                 width: 100% !important;
                 justify-content: flex-start !important;
+                min-height: 44px !important;
                 padding: 10px 14px !important;
+                box-sizing: border-box !important;
+            }}
+            section[data-testid="stSidebar"] div[role="radiogroup"] {{
+                flex-direction: row !important;
+                flex-wrap: nowrap !important;
             }}
             .rt-kpi-card {{
-                margin-bottom: 0.65rem !important;
-                padding: 0.9rem 1rem !important;
+                padding: 0.85rem 1rem !important;
             }}
             .rt-kpi-value {{
-                font-size: 1.25rem !important;
+                font-size: 1.22rem !important;
             }}
             .stButton > button,
             .stFormSubmitButton > button,
             .stDownloadButton > button {{
                 width: 100% !important;
-                padding: 0.7rem 1rem !important;
+                min-height: 44px !important;
+                padding: 0.65rem 1rem !important;
             }}
         }}
         </style>
         """,
         unsafe_allow_html=True
     )
-    
+
+
 def render_kpi_card(label: str, value: str, subtext: str = "", accent_color: str = "#3B82F6"):
+    safe_label = html.escape(str(label))
+    safe_value = html.escape(str(value))
+    safe_sub = html.escape(str(subtext))
     st.markdown(
         f"""
         <div class="rt-kpi-card" style="border-top-color: {accent_color};">
-            <div class="rt-kpi-label">{label}</div>
-            <div class="rt-kpi-value" style="color: {accent_color};">{value}</div>
-            <div class="rt-kpi-sub">{subtext}</div>
+            <div class="rt-kpi-label">{safe_label}</div>
+            <div class="rt-kpi-value" style="color: {accent_color};">{safe_value}</div>
+            <div class="rt-kpi-sub">{safe_sub}</div>
         </div>
         """,
         unsafe_allow_html=True
     )
 
 
+PLOTLY_CONFIG = {"displayModeBar": False, "responsive": True}
+
+
 def render_pareto_chart(aspect_counts: Counter, title: str, palette: dict):
-    """Renders a high-contrast Vertical Bar + Cumulative Line 80/20 Pareto Chart."""
+    """Renders a high-contrast, mobile-friendly Vertical Bar + Cumulative Line 80/20 Pareto Chart."""
     cleaned_counts = Counter(aspect_counts)
     if len(cleaned_counts) > 1 and "Overall Build / Quality" in cleaned_counts:
         del cleaned_counts["Overall Build / Quality"]
@@ -503,7 +607,7 @@ def render_pareto_chart(aspect_counts: Counter, title: str, palette: dict):
         orientation="v",
         text=y_counts,
         textposition="outside",
-        textfont=dict(color=palette["text_primary"], size=12, family="JetBrains Mono")
+        textfont=dict(color=palette["text_primary"], size=11, family="JetBrains Mono")
     ))
 
     fig.add_trace(go.Scatter(
@@ -514,60 +618,65 @@ def render_pareto_chart(aspect_counts: Counter, title: str, palette: dict):
         mode="lines+markers+text",
         text=[f"{v:.0f}%" for v in y_cum],
         textposition="top center",
-        textfont=dict(color=palette["line_cum"], size=11, family="JetBrains Mono"),
+        textfont=dict(color=palette["line_cum"], size=10, family="JetBrains Mono"),
         line=dict(color=palette["line_cum"], width=3),
-        marker=dict(size=8, color=palette["line_cum"], line=dict(width=1.5, color=palette["bg_card"]))
+        marker=dict(size=7, color=palette["line_cum"], line=dict(width=1.5, color=palette["bg_card"]))
     ))
 
     fig.add_hline(
         y=80,
         line_dash="dash",
         line_color=palette["warning"],
-        annotation_text="80% Pareto Threshold (Vital Few)",
+        annotation_text="80% Pareto Threshold",
         annotation_position="bottom right",
-        annotation_font=dict(color=palette["warning"], size=11),
+        annotation_font=dict(color=palette["warning"], size=10),
         yref="y2"
     )
 
     fig.update_layout(
         template=palette["plotly_template"],
+        autosize=True,
         paper_bgcolor=palette["bg_card"],
         plot_bgcolor=palette["bg_card"],
-        font=dict(family="Inter, sans-serif", color=palette["text_primary"]),
-        title=dict(text=title, font=dict(size=16, color=palette["text_primary"])),
+        font=dict(family="Inter, sans-serif", color=palette["text_primary"], size=11),
+        title=dict(text=title, font=dict(size=14, color=palette["text_primary"]), x=0.0, xanchor="left"),
         xaxis=dict(
             title="Defective Product Component",
             type="category",
             gridcolor=palette["grid_color"],
-            tickfont=dict(color=palette["text_primary"])
+            tickfont=dict(color=palette["text_primary"], size=10),
+            tickangle=-30,
+            automargin=True
         ),
         yaxis=dict(
-            title="Defect Complaint Count",
-            range=[0, max_count * 1.28],
+            title="Complaint Count",
+            range=[0, max_count * 1.3],
             gridcolor=palette["grid_color"],
-            tickfont=dict(color=palette["text_primary"])
+            tickfont=dict(color=palette["text_primary"], size=10),
+            automargin=True
         ),
         yaxis2=dict(
-            title="Cumulative Share (%)",
+            title="Cumulative (%)",
             overlaying="y",
             side="right",
-            range=[0, 112],
+            range=[0, 114],
             showgrid=False,
-            tickfont=dict(color=palette["line_cum"])
+            tickfont=dict(color=palette["line_cum"], size=10),
+            automargin=True
         ),
         legend=dict(
             orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            font=dict(color=palette["text_primary"])
+            yanchor="top",
+            y=-0.30,
+            xanchor="center",
+            x=0.5,
+            font=dict(color=palette["text_primary"], size=11)
         ),
-        margin=dict(l=40, r=40, t=65, b=50),
+        margin=dict(l=16, r=16, t=55, b=85),
         hovermode="x unified",
-        height=450
+        height=440
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, use_container_width=True, config=PLOTLY_CONFIG)
 
 
 # ==========================================
@@ -599,16 +708,17 @@ with st.sidebar:
         st.session_state.theme_mode = selected_theme
         st.rerun()
 
-    palette = get_theme_palette(st.session_state.theme_mode)
-    inject_enterprise_css(palette)
-
     if st.button("Reset Cache & Session", use_container_width=True):
         st.cache_resource.clear()
         st.cache_data.clear()
         st.session_state.sentence_analysis_state = None
         st.session_state.live_scrape_state = None
         st.session_state.h2h_comparison_state = None
+        for wkey in WIDGET_BACKUP_KEYS:
+            st.session_state.pop(wkey, None)
         st.rerun()
+
+    palette = get_theme_palette(st.session_state.theme_mode)
 
     st.markdown("---")
     st.markdown("### CORPUS TELEMETRY")
@@ -641,7 +751,7 @@ with st.sidebar:
         st.dataframe(cat_counts, hide_index=True, use_container_width=True)
 
 
-# Ensure CSS is injected even if sidebar is collapsed
+# Inject CSS once per rerun (works whether sidebar is open or collapsed)
 palette = get_theme_palette(st.session_state.theme_mode)
 inject_enterprise_css(palette)
 
@@ -664,18 +774,9 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-MODULES = [
-    "Clause-Level ABSA Inspector",
-    "Live Product URL Intelligence",
-    "Historical Pareto Analytics",
-    "Competitor Head-to-Head",
-    "Ensemble Architecture & Metrics"
-]
-
 active_mod = st.radio(
     "Select Analytics Module",
     options=MODULES,
-    index=MODULES.index(st.session_state.active_module),
     horizontal=True,
     label_visibility="collapsed",
     key="active_module"
@@ -701,34 +802,45 @@ if active_mod == "Clause-Level ABSA Inspector":
         unsafe_allow_html=True
     )
 
-    sample_input = st.text_area(
-        "Customer Review Input",
-        value=st.session_state.sentence_input_text,
-        height=105
-    )
+    # Restore widget key from persistent backup after switching modules
+    if "sentence_input_widget" not in st.session_state:
+        st.session_state.sentence_input_widget = st.session_state.sentence_input_text
 
-    col_btn, col_hint = st.columns([1, 4])
-    with col_btn:
-        run_sentence_btn = st.button("Execute ABSA Analysis", use_container_width=True)
+    with st.form("absa_inspector_form", clear_on_submit=False):
+        sample_input = st.text_area(
+            "Customer Review Input",
+            key="sentence_input_widget",
+            height=115,
+            placeholder="Type or paste any customer review here..."
+        )
+        run_sentence_btn = st.form_submit_button(
+            "Execute ABSA Analysis",
+            use_container_width=True
+        )
 
-    if run_sentence_btn and engine_loaded:
+    if run_sentence_btn:
+        cleaned_input = (sample_input or "").strip()
         st.session_state.sentence_input_text = sample_input
-        prog_bar = st.progress(0, text="Initializing NLP normalizer & contraction expansion...")
-        time.sleep(0.08)
-        prog_bar.progress(35, text="Segmenting contrastive clauses & syntactic negation windows...")
-        time.sleep(0.08)
-        prog_bar.progress(75, text="Querying Layer-1 Base Learners & Layer-2 Logistic Meta-Learner...")
-        analysis_out = engine.analyze(sample_input)
-        prog_bar.progress(100, text="Clause-level inference complete.")
-        time.sleep(0.12)
-        prog_bar.empty()
-        st.session_state.sentence_analysis_state = {
-            "result": analysis_out,
-            "cleaned": clean_review_text(sample_input)
-        }
+        if not cleaned_input:
+            st.warning("Please enter a customer review before running ABSA analysis.")
+        elif engine_loaded:
+            prog_bar = st.progress(0, text="Initializing NLP normalizer & contraction expansion...")
+            time.sleep(0.08)
+            prog_bar.progress(35, text="Segmenting contrastive clauses & syntactic negation windows...")
+            time.sleep(0.08)
+            prog_bar.progress(75, text="Querying Layer-1 Base Learners & Layer-2 Logistic Meta-Learner...")
+            analysis_out = engine.analyze(cleaned_input)
+            prog_bar.progress(100, text="Clause-level inference complete.")
+            time.sleep(0.12)
+            prog_bar.empty()
+            st.session_state.sentence_analysis_state = {
+                "result": analysis_out,
+                "cleaned": clean_review_text(cleaned_input)
+            }
 
-    # Render persisted result (never vanishes when switching modules)
+    # Render persisted result (stays visible when switching modules)
     if st.session_state.sentence_analysis_state is not None:
+        st.write("")
         saved = st.session_state.sentence_analysis_state
         res = saved["result"]
 
@@ -795,68 +907,79 @@ elif active_mod == "Live Product URL Intelligence":
         unsafe_allow_html=True
     )
 
-    url_input = st.text_input(
-        "Target Product URL (Flipkart / Amazon)",
-        value=st.session_state.live_url_input_text,
-        placeholder="https://www.flipkart.com/..."
-    )
+    if "live_url_widget" not in st.session_state:
+        st.session_state.live_url_widget = st.session_state.live_url_input_text
 
-    run_scrape_btn = st.button("Extract & Analyze Product Reviews")
+    with st.form("live_url_form", clear_on_submit=False):
+        url_input = st.text_input(
+            "Target Product URL (Flipkart / Amazon)",
+            key="live_url_widget",
+            placeholder="https://www.flipkart.com/..."
+        )
+        run_scrape_btn = st.form_submit_button(
+            "Extract & Analyze Product Reviews",
+            use_container_width=True
+        )
 
-    if run_scrape_btn and url_input and engine_loaded:
-        st.session_state.live_url_input_text = url_input
-        prog = st.progress(0, text="Connecting to target e-commerce endpoint & initializing session cookies...")
-        time.sleep(0.1)
-        prog.progress(20, text="Paginating across review pages & extracting SSR JSON / DOM payloads...")
+    if run_scrape_btn:
+        clean_url = (url_input or "").strip()
+        st.session_state.live_url_input_text = clean_url
+        if not clean_url:
+            st.warning("Please enter a Flipkart or Amazon product URL.")
+        elif engine_loaded:
+            prog = st.progress(0, text="Connecting to target e-commerce endpoint & initializing session cookies...")
+            time.sleep(0.1)
+            prog.progress(20, text="Paginating across review pages & extracting SSR JSON / DOM payloads...")
 
-        scrape_res = scrape_live_product(url_input, max_pages=10, target_reviews=55)
+            scrape_res = scrape_live_product(clean_url, max_pages=10, target_reviews=55)
 
-        if not scrape_res["dataframe"].empty:
-            df_live = scrape_res["dataframe"].copy()
-            total_rows = len(df_live)
+            if not scrape_res["dataframe"].empty:
+                df_live = scrape_res["dataframe"].copy()
+                total_rows = len(df_live)
 
-            sentiments = []
-            confidences = []
-            aspects_list = []
-            live_defect_counter = Counter()
+                sentiments = []
+                confidences = []
+                aspects_list = []
+                live_defect_counter = Counter()
 
-            for i, txt in enumerate(df_live["review_text"]):
-                pct = 30 + int(((i + 1) / total_rows) * 65)
-                prog.progress(min(pct, 96), text=f"Running Clause-Level ABSA on review {i + 1} of {total_rows}...")
-                res = engine.analyze(txt)
-                sentiments.append(res["sentiment"])
-                confidences.append(f"{res['confidence']:.1%}")
-                if res["defective_aspects"]:
-                    aspects_list.append(", ".join(res["defective_aspects"]))
-                    for asp in res["defective_aspects"]:
-                        live_defect_counter[asp] += 1
-                else:
-                    aspects_list.append("None")
+                for i, txt in enumerate(df_live["review_text"]):
+                    pct = 30 + int(((i + 1) / total_rows) * 65)
+                    prog.progress(min(pct, 96), text=f"Running Clause-Level ABSA on review {i + 1} of {total_rows}...")
+                    res = engine.analyze(txt)
+                    sentiments.append(res["sentiment"])
+                    confidences.append(f"{res['confidence']:.1%}")
+                    if res["defective_aspects"]:
+                        aspects_list.append(", ".join(res["defective_aspects"]))
+                        for asp in res["defective_aspects"]:
+                            live_defect_counter[asp] += 1
+                    else:
+                        aspects_list.append("None")
 
-            df_live["Predicted Sentiment"] = sentiments
-            df_live["Confidence"] = confidences
-            df_live["Detected Defects"] = aspects_list
+                df_live["Predicted Sentiment"] = sentiments
+                df_live["Confidence"] = confidences
+                df_live["Detected Defects"] = aspects_list
 
-            prog.progress(100, text="Batch inference and Pareto aggregation complete.")
-            time.sleep(0.15)
-            prog.empty()
+                prog.progress(100, text="Batch inference and Pareto aggregation complete.")
+                time.sleep(0.15)
+                prog.empty()
 
-            st.session_state.live_scrape_state = {
-                "scrape_meta": {
-                    "platform": scrape_res["platform"],
-                    "category": scrape_res["category"],
-                    "product_title": scrape_res["product_title"],
-                    "total_scraped": len(df_live)
-                },
-                "dataframe": df_live,
-                "defect_counter": dict(live_defect_counter)
-            }
-        else:
-            prog.empty()
-            st.warning("No reviews could be extracted from the provided URL. Verify the link and try again.")
+                st.session_state.live_scrape_state = {
+                    "scrape_meta": {
+                        "platform": scrape_res["platform"],
+                        "category": scrape_res["category"],
+                        "product_title": scrape_res["product_title"],
+                        "total_scraped": len(df_live)
+                    },
+                    "dataframe": df_live,
+                    "defect_counter": dict(live_defect_counter)
+                }
+            else:
+                prog.empty()
+                st.warning("No reviews could be extracted from the provided URL. Verify the link and try again.")
 
-    # Render persisted scrape results (never vanishes on tab switch)
+    # Render persisted scrape results
     if st.session_state.live_scrape_state is not None:
+        st.write("")
         saved_scrape = st.session_state.live_scrape_state
         df_live = saved_scrape["dataframe"]
         meta = saved_scrape["scrape_meta"]
@@ -865,6 +988,9 @@ elif active_mod == "Live Product URL Intelligence":
         defect_count = int((df_live["Predicted Sentiment"] == "Defect").sum())
         defect_rate = (defect_count / len(df_live)) * 100.0
         top_issue = defect_counter.most_common(1)[0][0] if defect_counter else "None"
+        raw_title = str(meta["product_title"])
+        short_title = raw_title[:38] + ("..." if len(raw_title) > 38 else "")
+        chart_title_suffix = raw_title[:48] + ("..." if len(raw_title) > 48 else "")
 
         k1, k2, k3, k4 = st.columns(4)
         with k1:
@@ -878,7 +1004,7 @@ elif active_mod == "Live Product URL Intelligence":
             render_kpi_card(
                 "Detected Category",
                 meta["category"],
-                meta["product_title"][:38] + "...",
+                short_title,
                 palette["accent_secondary"]
             )
         with k3:
@@ -900,7 +1026,7 @@ elif active_mod == "Live Product URL Intelligence":
         if defect_counter:
             render_pareto_chart(
                 defect_counter,
-                f"Component Defect Pareto Distribution — {meta['product_title'][:55]}",
+                f"Component Defect Pareto — {chart_title_suffix}",
                 palette
             )
 
@@ -939,11 +1065,17 @@ elif active_mod == "Historical Pareto Analytics":
         st.warning("Historical corpus file not found.")
     else:
         categories = sorted(df_corpus["category"].unique())
-        default_idx = 0
-        if st.session_state.selected_pareto_category in categories:
-            default_idx = categories.index(st.session_state.selected_pareto_category)
+        if "pareto_cat_widget" not in st.session_state or st.session_state.pareto_cat_widget not in categories:
+            if st.session_state.selected_pareto_category in categories:
+                st.session_state.pareto_cat_widget = st.session_state.selected_pareto_category
+            else:
+                st.session_state.pareto_cat_widget = categories[0]
 
-        selected_cat = st.selectbox("Select Product Domain", categories, index=default_idx)
+        selected_cat = st.selectbox(
+            "Select Product Domain",
+            categories,
+            key="pareto_cat_widget"
+        )
         st.session_state.selected_pareto_category = selected_cat
 
         cat_df = df_corpus[df_corpus["category"] == selected_cat]
@@ -1002,19 +1134,10 @@ elif active_mod == "Competitor Head-to-Head":
         unsafe_allow_html=True
     )
 
-    colA, colB = st.columns(2)
-    with colA:
-        url_a = st.text_input(
-            "Competitor A Product URL",
-            value=st.session_state.h2h_url_a_text,
-            placeholder="https://www.flipkart.com/..."
-        )
-    with colB:
-        url_b = st.text_input(
-            "Competitor B Product URL",
-            value=st.session_state.h2h_url_b_text,
-            placeholder="https://www.flipkart.com/..."
-        )
+    if "h2h_url_a_widget" not in st.session_state:
+        st.session_state.h2h_url_a_widget = st.session_state.h2h_url_a_text
+    if "h2h_url_b_widget" not in st.session_state:
+        st.session_state.h2h_url_b_widget = st.session_state.h2h_url_b_text
 
     def extract_short_brand_name(url: str, title: str, fallback: str) -> str:
         slug_match = re.search(r"flipkart\.com/([^/]+)/p/", url)
@@ -1025,81 +1148,104 @@ elif active_mod == "Competitor Head-to-Head":
             return " ".join(title.split()[:5])
         return fallback
 
-    run_h2h_btn = st.button("Execute Head-to-Head Benchmark")
+    with st.form("h2h_benchmark_form", clear_on_submit=False):
+        colA, colB = st.columns(2)
+        with colA:
+            url_a = st.text_input(
+                "Competitor A Product URL",
+                key="h2h_url_a_widget",
+                placeholder="https://www.flipkart.com/..."
+            )
+        with colB:
+            url_b = st.text_input(
+                "Competitor B Product URL",
+                key="h2h_url_b_widget",
+                placeholder="https://www.flipkart.com/..."
+            )
+        run_h2h_btn = st.form_submit_button(
+            "Execute Head-to-Head Benchmark",
+            use_container_width=True
+        )
 
-    if run_h2h_btn and url_a and url_b and engine_loaded:
-        st.session_state.h2h_url_a_text = url_a
-        st.session_state.h2h_url_b_text = url_b
+    if run_h2h_btn:
+        clean_a = (url_a or "").strip()
+        clean_b = (url_b or "").strip()
+        st.session_state.h2h_url_a_text = clean_a
+        st.session_state.h2h_url_b_text = clean_b
 
-        prog = st.progress(0, text="Fetching multi-page reviews for Competitor A...")
-        res_a = scrape_live_product(url_a, max_pages=8, target_reviews=50)
-        prog.progress(35, text="Fetching multi-page reviews for Competitor B...")
-        res_b = scrape_live_product(url_b, max_pages=8, target_reviews=50)
+        if not clean_a or not clean_b:
+            st.warning("Please enter both Competitor A and Competitor B product URLs.")
+        elif engine_loaded:
+            prog = st.progress(0, text="Fetching multi-page reviews for Competitor A...")
+            res_a = scrape_live_product(clean_a, max_pages=8, target_reviews=50)
+            prog.progress(35, text="Fetching multi-page reviews for Competitor B...")
+            res_b = scrape_live_product(clean_b, max_pages=8, target_reviews=50)
 
-        name_a = extract_short_brand_name(url_a, res_a.get("product_title", ""), "Competitor A")
-        name_b = extract_short_brand_name(url_b, res_b.get("product_title", ""), "Competitor B")
+            name_a = extract_short_brand_name(clean_a, res_a.get("product_title", ""), "Competitor A")
+            name_b = extract_short_brand_name(clean_b, res_b.get("product_title", ""), "Competitor B")
 
-        def evaluate_h2h(scrape_data, start_pct: int, end_pct: int, label: str):
-            df = scrape_data["dataframe"]
-            if df.empty:
-                return 0.0, Counter(), 0
-            defects = 0
-            issues = Counter()
-            total = len(df)
-            for idx, txt in enumerate(df["review_text"]):
-                cur_p = start_pct + int(((idx + 1) / total) * (end_pct - start_pct))
-                prog.progress(min(cur_p, 98), text=f"Analyzing {label} reviews ({idx + 1}/{total})...")
-                res = engine.analyze(txt)
-                if res["sentiment"] == "Defect":
-                    defects += 1
-                    for asp in res["defective_aspects"]:
-                        issues[asp] += 1
-            rate = (defects / total) * 100.0
-            return rate, issues, total
+            def evaluate_h2h(scrape_data, start_pct: int, end_pct: int, label: str):
+                df = scrape_data["dataframe"]
+                if df.empty:
+                    return 0.0, Counter(), 0
+                defects = 0
+                issues = Counter()
+                total = len(df)
+                for idx, txt in enumerate(df["review_text"]):
+                    cur_p = start_pct + int(((idx + 1) / total) * (end_pct - start_pct))
+                    prog.progress(min(cur_p, 98), text=f"Analyzing {label} reviews ({idx + 1}/{total})...")
+                    res = engine.analyze(txt)
+                    if res["sentiment"] == "Defect":
+                        defects += 1
+                        for asp in res["defective_aspects"]:
+                            issues[asp] += 1
+                rate = (defects / total) * 100.0
+                return rate, issues, total
 
-        rate_a, issues_a, n_a = evaluate_h2h(res_a, 40, 68, name_a)
-        rate_b, issues_b, n_b = evaluate_h2h(res_b, 68, 96, name_b)
+            rate_a, issues_a, n_a = evaluate_h2h(res_a, 40, 68, name_a)
+            rate_b, issues_b, n_b = evaluate_h2h(res_b, 68, 96, name_b)
 
-        prog.progress(100, text="Head-to-Head benchmark complete.")
-        time.sleep(0.15)
-        prog.empty()
+            prog.progress(100, text="Head-to-Head benchmark complete.")
+            time.sleep(0.15)
+            prog.empty()
 
-        st.session_state.h2h_comparison_state = {
-            "name_a": name_a,
-            "name_b": name_b,
-            "cat_a": res_a["category"],
-            "cat_b": res_b["category"],
-            "rate_a": rate_a,
-            "rate_b": rate_b,
-            "n_a": n_a,
-            "n_b": n_b,
-            "issues_a": dict(issues_a),
-            "issues_b": dict(issues_b)
-        }
+            st.session_state.h2h_comparison_state = {
+                "name_a": name_a,
+                "name_b": name_b,
+                "cat_a": res_a["category"],
+                "cat_b": res_b["category"],
+                "rate_a": rate_a,
+                "rate_b": rate_b,
+                "n_a": n_a,
+                "n_b": n_b,
+                "issues_a": dict(issues_a),
+                "issues_b": dict(issues_b)
+            }
 
     # Render persisted Head-to-Head comparison
     if st.session_state.h2h_comparison_state is not None:
         h2h = st.session_state.h2h_comparison_state
         name_a, name_b = h2h["name_a"], h2h["name_b"]
+        safe_a, safe_b = html.escape(name_a), html.escape(name_b)
         rate_a, rate_b = h2h["rate_a"], h2h["rate_b"]
         issues_a, issues_b = Counter(h2h["issues_a"]), Counter(h2h["issues_b"])
 
         if rate_a < rate_b:
             verdict_html = (
-                f"<strong>BENCHMARK WINNER: {name_a}</strong> &mdash; Exhibits a "
-                f"<strong>{rate_b - rate_a:.1f}% lower defect rate</strong> than {name_b} "
+                f"<strong>BENCHMARK WINNER: {safe_a}</strong> &mdash; Exhibits a "
+                f"<strong>{rate_b - rate_a:.1f}% lower defect rate</strong> than {safe_b} "
                 f"({rate_a:.1f}% vs. {rate_b:.1f}%)."
             )
         elif rate_b < rate_a:
             verdict_html = (
-                f"<strong>BENCHMARK WINNER: {name_b}</strong> &mdash; Exhibits a "
-                f"<strong>{rate_a - rate_b:.1f}% lower defect rate</strong> than {name_a} "
+                f"<strong>BENCHMARK WINNER: {safe_b}</strong> &mdash; Exhibits a "
+                f"<strong>{rate_a - rate_b:.1f}% lower defect rate</strong> than {safe_a} "
                 f"({rate_b:.1f}% vs. {rate_a:.1f}%)."
             )
         else:
             verdict_html = (
-                f"<strong>STATISTICAL TIE:</strong> Both <strong>{name_a}</strong> and "
-                f"<strong>{name_b}</strong> recorded an identical defect rate of <strong>{rate_a:.1f}%</strong>."
+                f"<strong>STATISTICAL TIE:</strong> Both <strong>{safe_a}</strong> and "
+                f"<strong>{safe_b}</strong> recorded an identical defect rate of <strong>{rate_a:.1f}%</strong>."
             )
 
         st.markdown(f'<div class="rt-verdict-banner">{verdict_html}</div>', unsafe_allow_html=True)
@@ -1139,7 +1285,7 @@ elif active_mod == "Competitor Head-to-Head":
                 marker_color=palette["bar_primary"],
                 text=vals_a,
                 textposition="outside",
-                textfont=dict(color=palette["text_primary"], family="JetBrains Mono")
+                textfont=dict(color=palette["text_primary"], size=11, family="JetBrains Mono")
             ))
             fig_h2h.add_trace(go.Bar(
                 x=all_components,
@@ -1148,35 +1294,48 @@ elif active_mod == "Competitor Head-to-Head":
                 marker_color=palette["bar_secondary"],
                 text=vals_b,
                 textposition="outside",
-                textfont=dict(color=palette["text_primary"], family="JetBrains Mono")
+                textfont=dict(color=palette["text_primary"], size=11, family="JetBrains Mono")
             ))
             fig_h2h.update_layout(
                 template=palette["plotly_template"],
+                autosize=True,
                 paper_bgcolor=palette["bg_card"],
                 plot_bgcolor=palette["bg_card"],
-                font=dict(family="Inter, sans-serif", color=palette["text_primary"]),
+                font=dict(family="Inter, sans-serif", color=palette["text_primary"], size=11),
                 barmode="group",
                 title=dict(
                     text=f"Component Failure Comparison: {name_a} vs. {name_b}",
-                    font=dict(size=16, color=palette["text_primary"])
+                    font=dict(size=14, color=palette["text_primary"]),
+                    x=0.0,
+                    xanchor="left"
                 ),
                 xaxis=dict(
                     title="Engineering / Service Aspect",
                     type="category",
                     gridcolor=palette["grid_color"],
-                    tickfont=dict(color=palette["text_primary"])
+                    tickfont=dict(color=palette["text_primary"], size=10),
+                    tickangle=-25,
+                    automargin=True
                 ),
                 yaxis=dict(
-                    title="Defect Complaint Count",
-                    range=[0, max_v * 1.28],
+                    title="Complaint Count",
+                    range=[0, max_v * 1.3],
                     gridcolor=palette["grid_color"],
-                    tickfont=dict(color=palette["text_primary"])
+                    tickfont=dict(color=palette["text_primary"], size=10),
+                    automargin=True
                 ),
-                height=440,
-                margin=dict(l=40, r=40, t=65, b=50),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+                height=420,
+                margin=dict(l=16, r=16, t=55, b=85),
+                legend=dict(
+                    orientation="h",
+                    yanchor="top",
+                    y=-0.30,
+                    xanchor="center",
+                    x=0.5,
+                    font=dict(color=palette["text_primary"], size=11)
+                )
             )
-            st.plotly_chart(fig_h2h, use_container_width=True)
+            st.plotly_chart(fig_h2h, use_container_width=True, config=PLOTLY_CONFIG)
 
 
 # ==========================================
@@ -1198,8 +1357,12 @@ elif active_mod == "Ensemble Architecture & Metrics":
 
     oof_path = PROJECT_ROOT / "models" / "oof_layer1_data.pkl"
     if oof_path.exists():
-        with open(oof_path, "rb") as f:
-            oof_data = pickle.load(f)
+        try:
+            with open(oof_path, "rb") as f:
+                oof_data = pickle.load(f)
+        except Exception as e:
+            st.error(f"Failed to load OOF metrics artifact: {e}")
+            oof_data = {}
 
         report = oof_data.get("layer1_report", {})
         if report:
@@ -1208,7 +1371,6 @@ elif active_mod == "Ensemble Architecture & Metrics":
             st.markdown("#### Layer-1 Out-of-Fold Validation Performance")
             st.dataframe(metrics_df.round(4), use_container_width=True)
 
-            # Grouped Bar Chart of Model Metrics
             learners = metrics_df.index.astype(str).tolist()
             f1_scores = [round(float(x) * 100, 2) for x in metrics_df["defect_f1"].tolist()]
             roc_scores = [round(float(x) * 100, 2) for x in metrics_df["roc_auc"].tolist()]
@@ -1220,7 +1382,8 @@ elif active_mod == "Ensemble Architecture & Metrics":
                 name="Defect F1-Score (%)",
                 marker_color=palette["bar_primary"],
                 text=[f"{v:.1f}%" for v in f1_scores],
-                textposition="outside"
+                textposition="outside",
+                textfont=dict(color=palette["text_primary"], size=11, family="JetBrains Mono")
             ))
             fig_m.add_trace(go.Bar(
                 x=learners,
@@ -1228,20 +1391,46 @@ elif active_mod == "Ensemble Architecture & Metrics":
                 name="ROC-AUC (%)",
                 marker_color=palette["bar_secondary"],
                 text=[f"{v:.1f}%" for v in roc_scores],
-                textposition="outside"
+                textposition="outside",
+                textfont=dict(color=palette["text_primary"], size=11, family="JetBrains Mono")
             ))
             fig_m.update_layout(
                 template=palette["plotly_template"],
+                autosize=True,
                 paper_bgcolor=palette["bg_card"],
                 plot_bgcolor=palette["bg_card"],
-                font=dict(family="Inter, sans-serif", color=palette["text_primary"]),
+                font=dict(family="Inter, sans-serif", color=palette["text_primary"], size=11),
                 barmode="group",
-                title="Layer-1 Base Learner Benchmark (5-Fold Stratified OOF)",
-                yaxis=dict(title="Score (%)", range=[0, 112], gridcolor=palette["grid_color"]),
-                xaxis=dict(title="Base Classifier", type="category"),
+                title=dict(
+                    text="Layer-1 Base Learner Benchmark (5-Fold Stratified OOF)",
+                    font=dict(size=14, color=palette["text_primary"]),
+                    x=0.0,
+                    xanchor="left"
+                ),
+                yaxis=dict(
+                    title="Score (%)",
+                    range=[0, 114],
+                    gridcolor=palette["grid_color"],
+                    tickfont=dict(color=palette["text_primary"], size=10),
+                    automargin=True
+                ),
+                xaxis=dict(
+                    title="Base Classifier",
+                    type="category",
+                    tickfont=dict(color=palette["text_primary"], size=10),
+                    automargin=True
+                ),
                 height=390,
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+                margin=dict(l=16, r=16, t=55, b=80),
+                legend=dict(
+                    orientation="h",
+                    yanchor="top",
+                    y=-0.28,
+                    xanchor="center",
+                    x=0.5,
+                    font=dict(color=palette["text_primary"], size=11)
+                )
             )
-            st.plotly_chart(fig_m, use_container_width=True)
+            st.plotly_chart(fig_m, use_container_width=True, config=PLOTLY_CONFIG)
     else:
         st.info("Out-of-fold model telemetry artifact not found in models/oof_layer1_data.pkl.")
